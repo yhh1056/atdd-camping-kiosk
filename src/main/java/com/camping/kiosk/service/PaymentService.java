@@ -57,14 +57,29 @@ public class PaymentService {
     }
 
     public PaymentConfirmResponse confirmPayment(PaymentConfirmRequest request) {
-        int amount = request.getAmount() != null ? request.getAmount() : calculateAmount(request.getItems());
+        List<CartItem> items = request.getItems();
+
+        Integer requestAmount = request.getAmount();
+        if (requestAmount == null && (items == null || items.isEmpty())) {
+            return PaymentConfirmResponse.builder()
+                    .success(false)
+                    .message("items 또는 amount가 필요합니다")
+                    .paidAmount(0)
+                    .build();
+        }
+
+        int amount = requestAmount != null ? requestAmount : calculateAmount(items);
         try {
             PaymentClient.ConfirmResponse confirmed = paymentClient.confirm(request.getPaymentKey(), request.getOrderId(), amount);
             if (confirmed == null || confirmed.getPaymentKey() == null) {
                 return PaymentConfirmResponse.builder().success(false).message("결제 승인 실패").paidAmount(0).build();
             }
 
-            confirmAdmin(request.getItems());
+            if (items != null && !items.isEmpty()) {
+                confirmAdmin(items);
+            } else {
+                log.warn("confirmPayment: items가 없어 관리자 판매확정을 건너뜁니다. orderId={}, paymentKey={}", request.getOrderId(), request.getPaymentKey());
+            }
 
             return PaymentConfirmResponse.builder()
                     .success(true)
@@ -79,10 +94,16 @@ public class PaymentService {
     }
 
     private int calculateAmount(List<CartItem> items) {
+        if (items == null || items.isEmpty()) {
+            return 0;
+        }
         return items.stream().mapToInt(CartItem::getLineTotal).sum();
     }
 
     private void confirmAdmin(List<CartItem> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
         List<SaleItem> saleItems = items.stream()
                 .map(i -> SaleItem.builder().productId(i.getProductId()).quantity(i.getQuantity()).build())
                 .toList();
@@ -94,5 +115,3 @@ public class PaymentService {
         adminClient.confirmSale(request);
     }
 }
-
-
